@@ -1,0 +1,205 @@
+{
+  "name": "백준 코딩테스트 풀이",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "trigger",
+      "name": "시작",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "problem_id",
+              "name": "problem_id",
+              "value": "1000",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "set-problem",
+      "name": "문제 번호 설정",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "url": "=https://www.acmicpc.net/problem/{{ $json.problem_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+            },
+            {
+              "name": "Accept",
+              "value": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+            },
+            {
+              "name": "Accept-Language",
+              "value": "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "id": "fetch-problem",
+      "name": "백준 문제 가져오기",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [640, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const html = $input.first().json.data;\n\n// 정규식으로 문제 정보 추출\nconst titleMatch = html.match(/<span id=\"problem_title\">([^<]+)<\\/span>/);\nconst descMatch = html.match(/<div id=\"problem_description\"[^>]*>([\\s\\S]*?)<\\/div>/);\nconst inputDescMatch = html.match(/<div id=\"problem_input\"[^>]*>([\\s\\S]*?)<\\/div>/);\nconst outputDescMatch = html.match(/<div id=\"problem_output\"[^>]*>([\\s\\S]*?)<\\/div>/);\nconst sampleInputMatch = html.match(/<pre id=\"sample-input-1\"[^>]*>([\\s\\S]*?)<\\/pre>/);\nconst sampleOutputMatch = html.match(/<pre id=\"sample-output-1\"[^>]*>([\\s\\S]*?)<\\/pre>/);\n\n// HTML 태그 제거 함수\nfunction stripHtml(html) {\n  if (!html) return '';\n  return html\n    .replace(/<[^>]*>/g, '')\n    .replace(/&nbsp;/g, ' ')\n    .replace(/&lt;/g, '<')\n    .replace(/&gt;/g, '>')\n    .replace(/&amp;/g, '&')\n    .trim();\n}\n\nconst problem = {\n  id: $('문제 번호 설정').first().json.problem_id,\n  title: titleMatch ? stripHtml(titleMatch[1]) : '제목 없음',\n  description: descMatch ? stripHtml(descMatch[1]) : '',\n  inputDesc: inputDescMatch ? stripHtml(inputDescMatch[1]) : '',\n  outputDesc: outputDescMatch ? stripHtml(outputDescMatch[1]) : '',\n  sampleInput: sampleInputMatch ? stripHtml(sampleInputMatch[1]) : '',\n  sampleOutput: sampleOutputMatch ? stripHtml(sampleOutputMatch[1]) : ''\n};\n\nreturn [{ json: problem }];"
+      },
+      "id": "parse-problem",
+      "name": "문제 파싱",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [840, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-api-key",
+              "value": "={{ $env.ANTHROPIC_API_KEY }}"
+            },
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            },
+            {
+              "name": "content-type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"claude-sonnet-4-20250514\",\n  \"max_tokens\": 4096,\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"다음 백준 알고리즘 문제를 Python으로 풀어주세요.\\n\\n## 문제 {{ $json.id }}번: {{ $json.title }}\\n\\n### 문제 설명\\n{{ $json.description }}\\n\\n### 입력\\n{{ $json.inputDesc }}\\n\\n### 출력\\n{{ $json.outputDesc }}\\n\\n### 예제 입력\\n{{ $json.sampleInput }}\\n\\n### 예제 출력\\n{{ $json.sampleOutput }}\\n\\n---\\n정답 코드만 출력해주세요. 설명은 주석으로 간단히 작성해주세요.\"\n    }\n  ]\n}",
+        "options": {}
+      },
+      "id": "claude-api",
+      "name": "Claude API 호출",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1040, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const response = $input.first().json;\nconst problem = $('문제 파싱').first().json;\n\nlet solution = '';\nif (response.content && response.content[0]) {\n  solution = response.content[0].text;\n}\n\n// 코드 블록 추출 (python 또는 일반 코드블록)\nlet code = solution;\nconst codeMatch = solution.match(/```(?:python)?\\n([\\s\\S]*?)```/);\nif (codeMatch) {\n  code = codeMatch[1].trim();\n}\n\nreturn [{\n  json: {\n    problem_id: problem.id,\n    problem_title: problem.title,\n    solution: code,\n    full_response: solution\n  }\n}];"
+      },
+      "id": "extract-solution",
+      "name": "솔루션 추출",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1240, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst code = data.solution;\nconst problemId = data.problem_id;\nconst title = data.problem_title;\n\n// 클립보드용 출력 (코드만)\nconst output = `# 백준 ${problemId}번: ${title}\\n# https://www.acmicpc.net/problem/${problemId}\\n\\n${code}`;\n\nreturn [{\n  json: {\n    problem_id: problemId,\n    problem_title: title,\n    code_for_submit: code,\n    code_with_header: output,\n    message: `✅ 문제 ${problemId}번 풀이 완료! 아래 code_for_submit 값을 복사하세요.`\n  }\n}];"
+      },
+      "id": "format-output",
+      "name": "결과 정리",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1440, 300]
+    }
+  ],
+  "connections": {
+    "시작": {
+      "main": [
+        [
+          {
+            "node": "문제 번호 설정",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "문제 번호 설정": {
+      "main": [
+        [
+          {
+            "node": "백준 문제 가져오기",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "백준 문제 가져오기": {
+      "main": [
+        [
+          {
+            "node": "문제 파싱",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "문제 파싱": {
+      "main": [
+        [
+          {
+            "node": "Claude API 호출",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude API 호출": {
+      "main": [
+        [
+          {
+            "node": "솔루션 추출",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "솔루션 추출": {
+      "main": [
+        [
+          {
+            "node": "결과 정리",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 0,
+  "updatedAt": "2025-01-09T00:00:00.000Z",
+  "versionId": "2"
+}
